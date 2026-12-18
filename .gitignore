@@ -1,0 +1,13 @@
+# Binaries and build artifacts
+*.dylib
+*.so
+*.dll
+*.exe
+*.niplugin
+/bin/
+/dist/
+
+# OS and IDE files
+.DS_Store
+.idea/
+.nativeidea/
