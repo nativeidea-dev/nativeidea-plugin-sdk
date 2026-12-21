@@ -7,9 +7,10 @@ import "encoding/json"
 // nativeidea.languages.v1, and nativeidea.ui.v1.
 const (
 	// nativeidea.projectview.v1
-	MethodProjectViewRegisterPane = "registerPane"
-	MethodProjectViewUpdatePane   = "updatePane"
-	MethodProjectViewRefreshPane  = "refreshPane"
+	MethodProjectViewRegisterPane         = "registerPane"
+	MethodProjectViewUpdatePane           = "updatePane"
+	MethodProjectViewRefreshPane          = "refreshPane"
+	MethodProjectViewSetFileIconOverrides = "setFileIconOverrides"
 
 	// nativeidea.vcs.v1
 	MethodVCSRegisterBranchMenuCommand = "registerBranchMenuCommand"
@@ -17,6 +18,7 @@ const (
 
 	// nativeidea.tasks.v1
 	MethodTasksSubscribeRunLifecycle = "subscribeRunLifecycle"
+	MethodTasksSubscribeRunOutput    = "subscribeRunOutput"
 	MethodTasksRegisterBuildHook     = "registerBuildHook"
 
 	// nativeidea.languages.v1
@@ -25,6 +27,8 @@ const (
 	MethodLanguagesRegisterDefinitionProvider        = "registerDefinitionProvider"
 	MethodLanguagesRegisterCompletionProvider        = "registerCompletionProvider"
 	MethodLanguagesRegisterCodeActionProvider        = "registerCodeActionProvider"
+	MethodLanguagesRegisterHoverProvider             = "registerHoverProvider"
+	MethodLanguagesRegisterFormattingProvider        = "registerFormattingProvider"
 
 	// nativeidea.ui.v1
 	MethodUISetTimer             = "setTimer"
@@ -73,6 +77,23 @@ type ProjectViewEvent struct {
 	EventType string `json:"event_type"` // "select", "activate", "expand"
 }
 
+// FileIconSVG defines a sanitized inline SVG file icon with an optional dark-theme variant.
+type FileIconSVG struct {
+	SVG     string `json:"svg"`
+	SVGDark string `json:"svg_dark,omitempty"`
+}
+
+// FileIconOverridesRequest idempotently replaces (or clears when PathIcons is empty)
+// custom file icon overrides owned by the calling plugin for a given namespace in the
+// Project View. Icons maps plugin-defined icon keys to sanitized SVG definitions, and
+// PathIcons maps project-relative file paths to keys in Icons. The returned Handle
+// automatically removes the overrides when the plugin deactivates.
+type FileIconOverridesRequest struct {
+	Namespace string                 `json:"namespace"`
+	Icons     map[string]FileIconSVG `json:"icons,omitempty"`
+	PathIcons map[string]string      `json:"path_icons,omitempty"`
+}
+
 // --- nativeidea.vcs.v1 ---
 
 // RegisterVCSBranchMenuCommandRequest adds a command to the Git branch context menu.
@@ -118,6 +139,12 @@ type ListVCSBranchesResponse struct {
 
 // --- nativeidea.tasks.v1 ---
 
+// Stream names supported by nativeidea.tasks.v1 subscribeRunOutput.
+const (
+	RunOutputStreamStdout = "stdout"
+	RunOutputStreamStderr = "stderr"
+)
+
 // SubscribeRunLifecycleRequest subscribes a plugin callback to Run/Build/Test lifecycle events.
 type SubscribeRunLifecycleRequest struct {
 	ConfigTypes []string `json:"config_types,omitempty"` // optional filter; empty = all
@@ -135,6 +162,22 @@ type RunLifecycleEvent struct {
 	ExitCode   int    `json:"exit_code,omitempty"`
 	DurationMs int64  `json:"duration_ms,omitempty"`
 	Error      string `json:"error,omitempty"`
+}
+
+// RunOutputSubscribeRequest subscribes a plugin callback to Run/Build/Test console output chunks.
+// Leaving ConfigTypes or Streams empty subscribes to all configuration types or streams.
+type RunOutputSubscribeRequest struct {
+	ConfigTypes []string `json:"config_types,omitempty"`
+	Streams     []string `json:"streams,omitempty"` // "stdout", "stderr"; empty = all
+}
+
+// RunOutputEvent is delivered to subscribers when a run session emits stdout or stderr output.
+type RunOutputEvent struct {
+	SessionID   string `json:"session_id"`
+	ConfigName  string `json:"config_name,omitempty"`
+	Stream      string `json:"stream"` // "stdout" or "stderr"
+	Text        string `json:"text"`
+	TimestampMS int64  `json:"timestamp_ms,omitempty"`
 }
 
 // RegisterBuildHookRequest registers a build SDK / artifact hook invoked before or after builds.
@@ -364,6 +407,56 @@ type CodeActionProviderResponse struct {
 	Message     string         `json:"message,omitempty"`
 }
 
+// RegisterHoverProviderRequest registers a hover tooltip provider for one or more language IDs.
+type RegisterHoverProviderRequest struct {
+	ID        string   `json:"id"`
+	Languages []string `json:"languages"`
+	Priority  int      `json:"priority,omitempty"`
+}
+
+// HoverProviderRequest is delivered to a plugin hover provider callback.
+type HoverProviderRequest struct {
+	Path       string `json:"path"`
+	LanguageID string `json:"language_id"`
+	Version    uint64 `json:"version,omitempty"`
+	Line       int    `json:"line"`
+	Column     int    `json:"column"`
+	Text       string `json:"text"`
+}
+
+// HoverProviderResponse returns Markdown hover documentation and an optional highlight range.
+type HoverProviderResponse struct {
+	Handled  bool         `json:"handled"`
+	Markdown string       `json:"markdown,omitempty"`
+	Range    *EditorRange `json:"range,omitempty"`
+}
+
+// RegisterFormattingProviderRequest registers a document or range formatting provider
+// for one or more language IDs.
+type RegisterFormattingProviderRequest struct {
+	ID        string   `json:"id"`
+	Languages []string `json:"languages"`
+	Priority  int      `json:"priority,omitempty"`
+}
+
+// FormattingProviderRequest is delivered to a plugin formatting provider callback.
+// When Range is nil, the provider formats the entire document; otherwise it formats Range.
+type FormattingProviderRequest struct {
+	Path         string       `json:"path"`
+	LanguageID   string       `json:"language_id"`
+	Version      uint64       `json:"version,omitempty"`
+	Text         string       `json:"text"`
+	Range        *EditorRange `json:"range,omitempty"`
+	TabSize      int          `json:"tab_size,omitempty"`
+	InsertSpaces bool         `json:"insert_spaces,omitempty"`
+}
+
+// FormattingProviderResponse returns text edits computed by a plugin formatting provider.
+type FormattingProviderResponse struct {
+	Handled bool               `json:"handled"`
+	Edits   []LanguageTextEdit `json:"edits,omitempty"`
+}
+
 // --- nativeidea.ui.v1 ---
 
 // SetTimerRequest schedules a one-shot or repeating plugin timer owned by the host.
@@ -439,6 +532,12 @@ func (c *Client) RefreshProjectViewPane(id string) error {
 	return err
 }
 
+// SetFileIconOverrides idempotently sets or clears custom Project View file icons for a namespace.
+// The returned Handle automatically removes the overrides when the plugin deactivates.
+func (c *Client) SetFileIconOverrides(req FileIconOverridesRequest) (Handle, error) {
+	return c.callJSON(ServiceProjectView, MethodProjectViewSetFileIconOverrides, req, nil, nil)
+}
+
 func (c *Client) RegisterVCSBranchMenuCommand(req RegisterVCSBranchMenuCommandRequest, handler func(VCSBranchMenuInvokeEvent) (VCSBranchMenuInvokeResult, error)) (Handle, error) {
 	var cb CallbackHandler
 	if handler != nil {
@@ -479,6 +578,24 @@ func (c *Client) SubscribeRunLifecycle(req SubscribeRunLifecycleRequest, onEvent
 		}
 	}
 	return c.callJSON(ServiceTasks, MethodTasksSubscribeRunLifecycle, req, cb, nil)
+}
+
+// SubscribeRunOutput subscribes a callback to Run/Build/Test console output chunks.
+// The returned Handle automatically detaches the subscription when the plugin deactivates.
+func (c *Client) SubscribeRunOutput(req RunOutputSubscribeRequest, onEvent func(RunOutputEvent) error) (Handle, error) {
+	var cb CallbackHandler
+	if onEvent != nil {
+		cb = func(input []byte) ([]byte, error) {
+			var ev RunOutputEvent
+			if len(input) > 0 {
+				if err := json.Unmarshal(input, &ev); err != nil {
+					return nil, err
+				}
+			}
+			return nil, onEvent(ev)
+		}
+	}
+	return c.callJSON(ServiceTasks, MethodTasksSubscribeRunOutput, req, cb, nil)
 }
 
 func (c *Client) RegisterBuildHook(req RegisterBuildHookRequest, handler func(BuildHookEvent) (BuildHookResult, error)) (Handle, error) {
@@ -602,6 +719,48 @@ func (c *Client) RegisterCodeActionProvider(req RegisterCodeActionProviderReques
 		}
 	}
 	return c.callJSON(ServiceLanguages, MethodLanguagesRegisterCodeActionProvider, req, cb, nil)
+}
+
+// RegisterHoverProvider registers a hover tooltip provider on nativeidea.languages.v1.
+func (c *Client) RegisterHoverProvider(req RegisterHoverProviderRequest, handler func(HoverProviderRequest) (HoverProviderResponse, error)) (Handle, error) {
+	var cb CallbackHandler
+	if handler != nil {
+		cb = func(input []byte) ([]byte, error) {
+			var ev HoverProviderRequest
+			if len(input) > 0 {
+				if err := json.Unmarshal(input, &ev); err != nil {
+					return nil, err
+				}
+			}
+			res, err := handler(ev)
+			if err != nil {
+				return nil, err
+			}
+			return json.Marshal(res)
+		}
+	}
+	return c.callJSON(ServiceLanguages, MethodLanguagesRegisterHoverProvider, req, cb, nil)
+}
+
+// RegisterFormattingProvider registers a document or range formatting provider on nativeidea.languages.v1.
+func (c *Client) RegisterFormattingProvider(req RegisterFormattingProviderRequest, handler func(FormattingProviderRequest) (FormattingProviderResponse, error)) (Handle, error) {
+	var cb CallbackHandler
+	if handler != nil {
+		cb = func(input []byte) ([]byte, error) {
+			var ev FormattingProviderRequest
+			if len(input) > 0 {
+				if err := json.Unmarshal(input, &ev); err != nil {
+					return nil, err
+				}
+			}
+			res, err := handler(ev)
+			if err != nil {
+				return nil, err
+			}
+			return json.Marshal(res)
+		}
+	}
+	return c.callJSON(ServiceLanguages, MethodLanguagesRegisterFormattingProvider, req, cb, nil)
 }
 
 func (c *Client) SetTimer(req SetTimerRequest, onTick func(TimerTickEvent) error) (Handle, error) {
