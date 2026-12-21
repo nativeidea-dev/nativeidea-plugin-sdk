@@ -227,12 +227,9 @@ func TestHoverAndFormattingProvidersClientAndJSON(t *testing.T) {
 		return HoverProviderResponse{
 			Handled:  true,
 			Markdown: "```sql\nSELECT * FROM t_user WHERE id = #{id}\n```",
-			Range: &EditorLocation{
-				Path:      req.Path,
-				Line:      req.Line,
-				Column:    10,
-				EndLine:   req.Line,
-				EndColumn: 18,
+			Range: &EditorRange{
+				Start: EditorPosition{Line: req.Line, Column: 10},
+				End:   EditorPosition{Line: req.Line, Column: 18},
 			},
 		}, nil
 	})
@@ -268,7 +265,7 @@ func TestHoverAndFormattingProvidersClientAndJSON(t *testing.T) {
 		t.Fatalf("decode HoverProviderResponse: %v", err)
 	}
 	if !hovResp.Handled || !strings.Contains(hovResp.Markdown, "SELECT * FROM t_user") ||
-		hovResp.Range == nil || hovResp.Range.Line != 12 || hovResp.Range.EndColumn != 18 {
+		hovResp.Range == nil || hovResp.Range.Start.Line != 12 || hovResp.Range.End.Column != 18 {
 		t.Fatalf("unexpected HoverProviderResponse: %+v", hovResp)
 	}
 
@@ -285,10 +282,10 @@ func TestHoverAndFormattingProvidersClientAndJSON(t *testing.T) {
 			Handled: true,
 			Edits: []LanguageTextEdit{
 				{
-					StartLine:   req.Range.Line,
-					StartColumn: req.Range.Column,
-					EndLine:     req.Range.EndLine,
-					EndColumn:   req.Range.EndColumn,
+					StartLine:   req.Range.Start.Line,
+					StartColumn: req.Range.Start.Column,
+					EndLine:     req.Range.End.Line,
+					EndColumn:   req.Range.End.Column,
 					NewText:     "SELECT id\nFROM t_user\n<where>\n  <if test=\"id != null\">AND id = #{id}</if>\n</where>",
 				},
 			},
@@ -307,12 +304,9 @@ func TestHoverAndFormattingProvidersClientAndJSON(t *testing.T) {
 		LanguageID: "xml",
 		Version:    9,
 		Text:       "<select id=\"findById\">select id from t_user <where><if test=\"id != null\">and id = #{id}</if></where></select>",
-		Range: &EditorLocation{
-			Path:      "src/main/resources/mapper/UserMapper.xml",
-			Line:      4,
-			Column:    4,
-			EndLine:   4,
-			EndColumn: 96,
+		Range: &EditorRange{
+			Start: EditorPosition{Line: 4, Column: 4},
+			End:   EditorPosition{Line: 4, Column: 96},
 		},
 		TabSize:      2,
 		InsertSpaces: true,

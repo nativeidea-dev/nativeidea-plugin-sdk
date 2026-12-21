@@ -426,9 +426,9 @@ type HoverProviderRequest struct {
 
 // HoverProviderResponse returns Markdown hover documentation and an optional highlight range.
 type HoverProviderResponse struct {
-	Handled  bool            `json:"handled"`
-	Markdown string          `json:"markdown,omitempty"`
-	Range    *EditorLocation `json:"range,omitempty"`
+	Handled  bool         `json:"handled"`
+	Markdown string       `json:"markdown,omitempty"`
+	Range    *EditorRange `json:"range,omitempty"`
 }
 
 // RegisterFormattingProviderRequest registers a document or range formatting provider
@@ -442,13 +442,13 @@ type RegisterFormattingProviderRequest struct {
 // FormattingProviderRequest is delivered to a plugin formatting provider callback.
 // When Range is nil, the provider formats the entire document; otherwise it formats Range.
 type FormattingProviderRequest struct {
-	Path         string          `json:"path"`
-	LanguageID   string          `json:"language_id"`
-	Version      uint64          `json:"version,omitempty"`
-	Text         string          `json:"text"`
-	Range        *EditorLocation `json:"range,omitempty"`
-	TabSize      int             `json:"tab_size,omitempty"`
-	InsertSpaces bool            `json:"insert_spaces,omitempty"`
+	Path         string       `json:"path"`
+	LanguageID   string       `json:"language_id"`
+	Version      uint64       `json:"version,omitempty"`
+	Text         string       `json:"text"`
+	Range        *EditorRange `json:"range,omitempty"`
+	TabSize      int          `json:"tab_size,omitempty"`
+	InsertSpaces bool         `json:"insert_spaces,omitempty"`
 }
 
 // FormattingProviderResponse returns text edits computed by a plugin formatting provider.
