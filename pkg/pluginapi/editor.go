@@ -278,6 +278,79 @@ type SetDiagnosticsRequest struct {
 	Diagnostics []EditorDiagnostic `json:"diagnostics,omitempty"`
 }
 
+// EditorLocation identifies a file path and target position/range for navigation
+// and multi-target choosers.
+type EditorLocation struct {
+	Path      string `json:"path"`
+	Line      int    `json:"line"`
+	Column    int    `json:"column,omitempty"`
+	EndLine   int    `json:"end_line,omitempty"`
+	EndColumn int    `json:"end_column,omitempty"`
+	Label     string `json:"label,omitempty"`
+	Detail    string `json:"detail,omitempty"`
+}
+
+// OpenLocationRequest opens a project-relative or absolute file in the editor and
+// moves the caret to the specified zero-based line and UTF-16 column.
+type OpenLocationRequest struct {
+	Path    string `json:"path"`
+	Line    int    `json:"line"`
+	Column  int    `json:"column,omitempty"`
+	Preview bool   `json:"preview,omitempty"`
+	Focus   bool   `json:"focus,omitempty"`
+}
+
+// OpenLocationResponse reports whether the host opened the requested location.
+type OpenLocationResponse struct {
+	Opened bool `json:"opened"`
+}
+
+// ShowLocationsRequest navigates directly when Locations contains one entry, or opens
+// the host's native multi-location chooser popup when multiple entries are provided.
+type ShowLocationsRequest struct {
+	Title     string           `json:"title,omitempty"`
+	Locations []EditorLocation `json:"locations"`
+}
+
+// ShowLocationsResponse reports whether the host navigated or displayed the chooser.
+type ShowLocationsResponse struct {
+	Shown bool `json:"shown"`
+}
+
+// GutterMarker describes a line-level gutter icon marker contributed by a plugin.
+// Callers may supply a built-in IconName or sanitized inline SVG (IconSVG and optional
+// IconSVGDark). When Targets is non-empty, clicking the marker can navigate directly
+// (or open a target chooser) on the host without requiring a callback round-trip.
+type GutterMarker struct {
+	ID          string           `json:"id"`
+	Line        int              `json:"line"`
+	IconName    string           `json:"icon_name,omitempty"`
+	IconSVG     string           `json:"icon_svg,omitempty"`
+	IconSVGDark string           `json:"icon_svg_dark,omitempty"`
+	Tooltip     string           `json:"tooltip,omitempty"`
+	Group       string           `json:"group,omitempty"`
+	Targets     []EditorLocation `json:"targets,omitempty"`
+	Payload     string           `json:"payload,omitempty"`
+}
+
+// SetGutterMarkersRequest replaces (or clears when Markers is empty) all gutter markers
+// owned by the calling plugin for a given namespace and document path.
+type SetGutterMarkersRequest struct {
+	Namespace string         `json:"namespace"`
+	Path      string         `json:"path"`
+	Markers   []GutterMarker `json:"markers,omitempty"`
+}
+
+// GutterMarkerClickEvent is delivered to the optional setGutterMarkers callback when
+// the user clicks a marker whose action is handled by the plugin.
+type GutterMarkerClickEvent struct {
+	Namespace string `json:"namespace"`
+	Path      string `json:"path"`
+	MarkerID  string `json:"marker_id"`
+	Line      int    `json:"line"`
+	Payload   string `json:"payload,omitempty"`
+}
+
 // RegisterKeyInterceptor binds a single modal key interceptor on nativeidea.editor.v1.
 func (c *Client) RegisterKeyInterceptor(req RegisterKeyInterceptorRequest, handler func(EditorKeyEvent) (EditorKeyResponse, error)) (Handle, error) {
 	var cb CallbackHandler
@@ -414,4 +487,37 @@ func (c *Client) OpenPrompt(req OpenPromptRequest, onEvent func(PromptEvent) (Pr
 // SetDiagnostics publishes or clears diagnostics for a document path from this plugin.
 func (c *Client) SetDiagnostics(req SetDiagnosticsRequest) (Handle, error) {
 	return c.callJSON(ServiceEditor, MethodEditorSetDiagnostics, req, nil, nil)
+}
+
+// OpenLocation opens a file in the editor and jumps to the requested zero-based line and column.
+func (c *Client) OpenLocation(req OpenLocationRequest) (OpenLocationResponse, error) {
+	var resp OpenLocationResponse
+	_, err := c.callJSON(ServiceEditor, MethodEditorOpenLocation, req, nil, &resp)
+	return resp, err
+}
+
+// ShowLocations opens a single target location or presents the native multi-location chooser.
+func (c *Client) ShowLocations(req ShowLocationsRequest) (ShowLocationsResponse, error) {
+	var resp ShowLocationsResponse
+	_, err := c.callJSON(ServiceEditor, MethodEditorShowLocations, req, nil, &resp)
+	return resp, err
+}
+
+// SetGutterMarkers publishes or clears line-level gutter icon markers for a document path.
+// The optional onClick callback receives clicks for markers handled by the plugin; the returned
+// Handle automatically clears the marker set when the plugin deactivates.
+func (c *Client) SetGutterMarkers(req SetGutterMarkersRequest, onClick func(GutterMarkerClickEvent) error) (Handle, error) {
+	var cb CallbackHandler
+	if onClick != nil {
+		cb = func(input []byte) ([]byte, error) {
+			var ev GutterMarkerClickEvent
+			if len(input) > 0 {
+				if err := json.Unmarshal(input, &ev); err != nil {
+					return nil, err
+				}
+			}
+			return nil, onClick(ev)
+		}
+	}
+	return c.callJSON(ServiceEditor, MethodEditorSetGutterMarkers, req, cb, nil)
 }

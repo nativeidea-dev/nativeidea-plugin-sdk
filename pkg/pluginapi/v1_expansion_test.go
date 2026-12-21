@@ -34,7 +34,7 @@ func (f *fakeCaller) InvokeHost(service, method string, payload []byte, cb Callb
 func TestPluginAPIV1ExpansionSDKAndNoDatabaseServices(t *testing.T) {
 	services := []string{
 		ServiceActions, ServiceViews, ServiceThemes, ServiceSettings,
-		ServiceNotifications, ServiceEditor, ServiceProjectView,
+		ServiceNotifications, ServiceEditor, ServiceWorkspace, ServiceProjectView,
 		ServiceVCS, ServiceTasks, ServiceLanguages, ServiceUI,
 	}
 	for _, svc := range services {
@@ -76,11 +76,15 @@ func TestPluginAPIV1ExpansionSDKAndNoDatabaseServices(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := c.RegisterRenameProvider(RegisterRenameProviderRequest{ID: "ren", Languages: []string{"odin"}},
-		func(req RenameProviderRequest) (RenameProviderResponse, error) { return RenameProviderResponse{Handled: true}, nil }); err != nil {
+		func(req RenameProviderRequest) (RenameProviderResponse, error) {
+			return RenameProviderResponse{Handled: true}, nil
+		}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := c.RegisterCompletionResolveProvider(RegisterCompletionResolveProviderRequest{ID: "comp", Languages: []string{"odin"}},
-		func(req CompletionResolveRequest) (CompletionResolveResponse, error) { return CompletionResolveResponse{Handled: true, Detail: "ok"}, nil }); err != nil {
+		func(req CompletionResolveRequest) (CompletionResolveResponse, error) {
+			return CompletionResolveResponse{Handled: true, Detail: "ok"}, nil
+		}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := c.SetTimer(SetTimerRequest{ID: "t1", DelayMs: 50}, func(ev TimerTickEvent) error { return nil }); err != nil {

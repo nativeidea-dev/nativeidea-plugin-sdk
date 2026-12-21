@@ -79,6 +79,13 @@ All host services run on the NSGo engine goroutine (`ServiceOptions{ThreadSafe: 
 | `nativeidea.themes.v1` | `registerUITheme`, `registerFileIconTheme` | Contributes runtime UI themes and file icon themes to Settings › Appearance with automatic fallback on disable/remove. |
 | `nativeidea.settings.v1` | `registerPage`, `get`, `set` | Mounts a declarative schema settings page under Settings › Plugins and persists scoped plugin preferences. |
 | `nativeidea.notifications.v1` | `showBalloon` | Displays a bottom-right notification balloon with optional action button. |
+| `nativeidea.editor.v1` | `registerKeyInterceptor`, `setKeyInterceptorMode`, `activeDocument`, `applyEdit`, `setSelection`, `setCaretShape`, `setHighlights`, `executeAction`, `documentCommand`, `clipboard`, `openPrompt`, `setDiagnostics`, `openLocation`, `showLocations`, `setGutterMarkers` | Controls modal key interception, active document snapshots/edits, selections, highlights, diagnostics, cross-file navigation (`openLocation` / `showLocations`), and line-level custom SVG or built-in gutter markers (`setGutterMarkers`). |
+| `nativeidea.workspace.v1` | `info`, `findFiles`, `readFile`, `applyWorkspaceEdit`, `subscribeEvents` | Exposes project context and trust status, glob-filtered workspace file discovery, rooted file/buffer reads, atomic multi-file edits/creations, and project/document lifecycle event subscriptions. |
+| `nativeidea.projectview.v1` | `registerPane`, `updatePane`, `refreshPane` | Mounts custom tree panes inside the Project tool window view selector. |
+| `nativeidea.vcs.v1` | `registerBranchMenuCommand`, `listBranches` | Adds commands to the Git branch context menu and queries project Git branches/tags. |
+| `nativeidea.tasks.v1` | `subscribeRunLifecycle`, `registerBuildHook` | Subscribes to Run/Build/Test lifecycle events and registers pre/post build hooks. |
+| `nativeidea.languages.v1` | `registerRenameProvider`, `registerCompletionResolveProvider`, `registerDefinitionProvider`, `registerCompletionProvider`, `registerCodeActionProvider` | Contributes cross-file go-to-definition / hover-link navigation, active completion items, completion resolution, quick-fix / intention / refactor code actions, and symbol rename providers (supporting both `"replace"` and `"augment"` merge modes). |
+| `nativeidea.ui.v1` | `setTimer`, `cancelTimer`, `showModalDialog`, `registerSettingsForm` | Schedules host-owned timers (automatically drained on deactivate), displays native modal form dialogs, and registers extended settings forms. |
 
 Use `pluginapi.NewClient(caller)` for typed Go calls and `pluginapi.RenderGoCSharedSource(spec)` to scaffold a working `go build -buildmode=c-shared` entry point exporting `nsgo_nativeext_entry_v1`.
 

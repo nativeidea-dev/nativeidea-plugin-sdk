@@ -57,6 +57,9 @@ const (
 	MethodEditorClipboard              = "clipboard"
 	MethodEditorOpenPrompt             = "openPrompt"
 	MethodEditorSetDiagnostics         = "setDiagnostics"
+	MethodEditorOpenLocation           = "openLocation"
+	MethodEditorShowLocations          = "showLocations"
+	MethodEditorSetGutterMarkers       = "setGutterMarkers"
 )
 
 // View node types supported by nativeidea.views.v1.
