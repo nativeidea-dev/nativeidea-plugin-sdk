@@ -6,7 +6,7 @@ Official Go Plugin SDK, versioned JSON host-service wire protocol, Ed25519 packa
 
 - **Zero external dependencies**: `pkg/pluginapi` uses only the Go standard library and compiles cleanly with `CGO_ENABLED=0`.
 - **Stable C-ABI header**: Ships `include/nsgo_nativeext.h` (also embedded via `pluginapi.CHeader()`) for Go (`-buildmode=c-shared`), C, C++, Rust, Zig, and Swift plugins.
-- **Complete v1 / v1.x host service protocol**: Typed Go client wrappers for `actions`, `views`, `themes`, `settings`, `notifications`, `editor`, `projectview`, `vcs`, `tasks`, `languages`, and `ui`.
+- **Complete v1 / v1.x host service protocol**: Typed Go client wrappers for `actions`, `views`, `themes`, `settings`, `notifications`, `editor`, `workspace`, `projectview`, `vcs`, `tasks`, `languages`, and `ui`.
 - **Ed25519 signing & deterministic packaging**: `SignDirectory`, `VerifyPublisherSignature`, `AddRegistrySignature`, `BuildPackageZIP`, and the `cmd/nativeidea-plugin` CLI.
 
 ## Installation

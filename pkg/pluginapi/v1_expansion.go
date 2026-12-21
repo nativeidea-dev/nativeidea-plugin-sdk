@@ -22,11 +22,14 @@ const (
 	// nativeidea.languages.v1
 	MethodLanguagesRegisterRenameProvider            = "registerRenameProvider"
 	MethodLanguagesRegisterCompletionResolveProvider = "registerCompletionResolveProvider"
+	MethodLanguagesRegisterDefinitionProvider        = "registerDefinitionProvider"
+	MethodLanguagesRegisterCompletionProvider        = "registerCompletionProvider"
+	MethodLanguagesRegisterCodeActionProvider        = "registerCodeActionProvider"
 
 	// nativeidea.ui.v1
-	MethodUISetTimer            = "setTimer"
-	MethodUICancelTimer         = "cancelTimer"
-	MethodUIShowModalDialog     = "showModalDialog"
+	MethodUISetTimer             = "setTimer"
+	MethodUICancelTimer          = "cancelTimer"
+	MethodUIShowModalDialog      = "showModalDialog"
 	MethodUIRegisterSettingsForm = "registerSettingsForm"
 )
 
@@ -191,9 +194,39 @@ type RenameProviderRequest struct {
 	Text       string `json:"text"`
 }
 
+// Rename modes supported by RenameProviderResponse.Mode.
+const (
+	RenameModeReplace = "replace"
+	RenameModeAugment = "augment"
+)
+
+// Completion trigger kinds delivered in CompletionProviderRequest.TriggerKind.
+const (
+	CompletionTriggerInvoked   = "invoked"
+	CompletionTriggerCharacter = "trigger_character"
+	CompletionTriggerTyping    = "typing"
+)
+
+// Code action kinds supported by nativeidea.languages.v1 registerCodeActionProvider.
+const (
+	CodeActionKindQuickFix = "quickfix"
+	CodeActionKindRefactor = "refactor"
+	CodeActionKindSource   = "source"
+)
+
+// Code action callback phases delivered in CodeActionProviderRequest.Phase.
+const (
+	CodeActionPhaseProvide = "provide"
+	CodeActionPhaseExecute = "execute"
+)
+
 // RenameProviderResponse returns workspace file edits computed by the plugin rename provider.
+// Mode controls how the host combines Edits with built-in/LSP rename results:
+// "replace" (default when omitted) replaces host rename edits, while "augment" merges
+// plugin edits into the host's refactoring plan.
 type RenameProviderResponse struct {
 	Handled bool                          `json:"handled"`
+	Mode    string                        `json:"mode,omitempty"`
 	Edits   map[string][]LanguageTextEdit `json:"edits,omitempty"`
 }
 
@@ -220,6 +253,115 @@ type CompletionResolveResponse struct {
 	Documentation   string             `json:"documentation,omitempty"`
 	InsertText      string             `json:"insert_text,omitempty"`
 	AdditionalEdits []LanguageTextEdit `json:"additional_edits,omitempty"`
+}
+
+// RegisterDefinitionProviderRequest registers a cross-file go-to-definition and Cmd+Click
+// hover-link provider for one or more language IDs.
+type RegisterDefinitionProviderRequest struct {
+	ID        string   `json:"id"`
+	Languages []string `json:"languages"`
+	Priority  int      `json:"priority,omitempty"`
+}
+
+// DefinitionProviderRequest is delivered to a plugin definition provider callback.
+type DefinitionProviderRequest struct {
+	Path       string `json:"path"`
+	LanguageID string `json:"language_id"`
+	Version    uint64 `json:"version,omitempty"`
+	Line       int    `json:"line"`
+	Column     int    `json:"column"`
+	Text       string `json:"text"`
+	HoverOnly  bool   `json:"hover_only,omitempty"`
+}
+
+// DefinitionProviderResponse returns navigation targets resolved by a plugin definition provider.
+type DefinitionProviderResponse struct {
+	Handled     bool             `json:"handled"`
+	SourceRange *EditorRange     `json:"source_range,omitempty"`
+	Locations   []EditorLocation `json:"locations,omitempty"`
+}
+
+// RegisterCompletionProviderRequest registers an active completion provider for one or more
+// language IDs and optional trigger characters.
+type RegisterCompletionProviderRequest struct {
+	ID                string   `json:"id"`
+	Languages         []string `json:"languages"`
+	TriggerCharacters []string `json:"trigger_characters,omitempty"`
+}
+
+// CompletionProviderRequest is delivered to a plugin completion provider callback.
+type CompletionProviderRequest struct {
+	Path        string `json:"path"`
+	LanguageID  string `json:"language_id"`
+	Version     uint64 `json:"version,omitempty"`
+	Line        int    `json:"line"`
+	Column      int    `json:"column"`
+	Query       string `json:"query,omitempty"`
+	TriggerKind string `json:"trigger_kind,omitempty"`
+	TriggerChar string `json:"trigger_char,omitempty"`
+	Text        string `json:"text"`
+}
+
+// CompletionItem represents a single completion suggestion contributed by a plugin.
+type CompletionItem struct {
+	Label           string             `json:"label"`
+	Detail          string             `json:"detail,omitempty"`
+	Documentation   string             `json:"documentation,omitempty"`
+	Kind            string             `json:"kind,omitempty"`
+	InsertText      string             `json:"insert_text,omitempty"`
+	FilterText      string             `json:"filter_text,omitempty"`
+	SortText        string             `json:"sort_text,omitempty"`
+	ReplaceRange    *EditorRange       `json:"replace_range,omitempty"`
+	AdditionalEdits []LanguageTextEdit `json:"additional_edits,omitempty"`
+	Data            string             `json:"data,omitempty"`
+}
+
+// CompletionProviderResponse returns completion items contributed by a plugin.
+type CompletionProviderResponse struct {
+	Items        []CompletionItem `json:"items,omitempty"`
+	IsIncomplete bool             `json:"is_incomplete,omitempty"`
+}
+
+// RegisterCodeActionProviderRequest registers a quick-fix / intention / refactor provider
+// for one or more language IDs.
+type RegisterCodeActionProviderRequest struct {
+	ID        string   `json:"id"`
+	Languages []string `json:"languages"`
+	Kinds     []string `json:"kinds,omitempty"`
+}
+
+// CodeActionProviderRequest is delivered to a plugin code action provider callback.
+// During Phase "provide" (default when empty), the plugin returns available CodeActions.
+// During Phase "execute", the user selected an action carrying CommandPayload (or without a
+// precomputed Edit), allowing the plugin to execute interactive workflows or return ExecuteEdit.
+type CodeActionProviderRequest struct {
+	Phase          string             `json:"phase,omitempty"`
+	Path           string             `json:"path"`
+	LanguageID     string             `json:"language_id"`
+	Version        uint64             `json:"version,omitempty"`
+	Range          EditorRange        `json:"range"`
+	Text           string             `json:"text"`
+	Diagnostics    []EditorDiagnostic `json:"diagnostics,omitempty"`
+	ActionID       string             `json:"action_id,omitempty"`
+	CommandPayload string             `json:"command_payload,omitempty"`
+}
+
+// CodeAction describes one quick-fix, intention, or refactor item shown in the editor menu.
+type CodeAction struct {
+	ID             string         `json:"id"`
+	Title          string         `json:"title"`
+	Kind           string         `json:"kind,omitempty"`
+	Preferred      bool           `json:"preferred,omitempty"`
+	Edit           *WorkspaceEdit `json:"edit,omitempty"`
+	CommandPayload string         `json:"command_payload,omitempty"`
+}
+
+// CodeActionProviderResponse returns available code actions (during "provide") or an optional
+// workspace edit and status message (during "execute").
+type CodeActionProviderResponse struct {
+	Actions     []CodeAction   `json:"actions,omitempty"`
+	ExecuteEdit *WorkspaceEdit `json:"execute_edit,omitempty"`
+	Message     string         `json:"message,omitempty"`
 }
 
 // --- nativeidea.ui.v1 ---
@@ -397,6 +539,69 @@ func (c *Client) RegisterCompletionResolveProvider(req RegisterCompletionResolve
 		}
 	}
 	return c.callJSON(ServiceLanguages, MethodLanguagesRegisterCompletionResolveProvider, req, cb, nil)
+}
+
+// RegisterDefinitionProvider registers a go-to-definition and hover-link provider on nativeidea.languages.v1.
+func (c *Client) RegisterDefinitionProvider(req RegisterDefinitionProviderRequest, handler func(DefinitionProviderRequest) (DefinitionProviderResponse, error)) (Handle, error) {
+	var cb CallbackHandler
+	if handler != nil {
+		cb = func(input []byte) ([]byte, error) {
+			var ev DefinitionProviderRequest
+			if len(input) > 0 {
+				if err := json.Unmarshal(input, &ev); err != nil {
+					return nil, err
+				}
+			}
+			res, err := handler(ev)
+			if err != nil {
+				return nil, err
+			}
+			return json.Marshal(res)
+		}
+	}
+	return c.callJSON(ServiceLanguages, MethodLanguagesRegisterDefinitionProvider, req, cb, nil)
+}
+
+// RegisterCompletionProvider registers an active completion item provider on nativeidea.languages.v1.
+func (c *Client) RegisterCompletionProvider(req RegisterCompletionProviderRequest, handler func(CompletionProviderRequest) (CompletionProviderResponse, error)) (Handle, error) {
+	var cb CallbackHandler
+	if handler != nil {
+		cb = func(input []byte) ([]byte, error) {
+			var ev CompletionProviderRequest
+			if len(input) > 0 {
+				if err := json.Unmarshal(input, &ev); err != nil {
+					return nil, err
+				}
+			}
+			res, err := handler(ev)
+			if err != nil {
+				return nil, err
+			}
+			return json.Marshal(res)
+		}
+	}
+	return c.callJSON(ServiceLanguages, MethodLanguagesRegisterCompletionProvider, req, cb, nil)
+}
+
+// RegisterCodeActionProvider registers a quick-fix / intention / refactor provider on nativeidea.languages.v1.
+func (c *Client) RegisterCodeActionProvider(req RegisterCodeActionProviderRequest, handler func(CodeActionProviderRequest) (CodeActionProviderResponse, error)) (Handle, error) {
+	var cb CallbackHandler
+	if handler != nil {
+		cb = func(input []byte) ([]byte, error) {
+			var ev CodeActionProviderRequest
+			if len(input) > 0 {
+				if err := json.Unmarshal(input, &ev); err != nil {
+					return nil, err
+				}
+			}
+			res, err := handler(ev)
+			if err != nil {
+				return nil, err
+			}
+			return json.Marshal(res)
+		}
+	}
+	return c.callJSON(ServiceLanguages, MethodLanguagesRegisterCodeActionProvider, req, cb, nil)
 }
 
 func (c *Client) SetTimer(req SetTimerRequest, onTick func(TimerTickEvent) error) (Handle, error) {
