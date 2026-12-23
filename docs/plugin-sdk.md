@@ -74,20 +74,72 @@ All host services run on the NSGo engine goroutine (`ServiceOptions{ThreadSafe: 
 
 | Service | Methods | Description |
 | --- | --- | --- |
-| `nativeidea.actions.v1` | `register` | Registers a command in Find Action, menus, and Keymap backed by a native callback. |
-| `nativeidea.views.v1` | `registerToolWindow`, `updateToolWindow`, `showToolWindow`, `setStatusBarItem` | Mounts declarative native NSGo UI (`column`, `row`, `heading`, `text`, `list`, `tree`, `button`, `kv`, `badge`, `divider`) rendered with Islands tokens and interactive click/select callbacks. |
+| `nativeidea.actions.v1` | `register`, `hasAction` | Registers commands in Find Action, menus, and Keymap backed by a native callback (with optional structured JSON `args`), and checks action registration with `hasAction`. |
+| `nativeidea.views.v1` | `registerToolWindow`, `updateToolWindow`, `showToolWindow`, `setStatusBarItem`, `updateDataTable`, `openEditorTab`, `updateEditorTab`, `closeEditorTab` | Mounts declarative native NSGo UI (`column`, `row`, `heading`, `text`, `list`, `tree`, `button`, `kv`, `badge`, `divider`, `datatable`, `tabs`, `split`, `toolbar`, `input`, `select`, `checkbox`, `code`, `spinner`, `progress`), supports `scroll`/`fill` layout modes, inline SVG icons, toolbars, tree status dots & context menus, incremental `updateDataTable` updates, and plugin-owned custom editor tabs. |
 | `nativeidea.themes.v1` | `registerUITheme`, `registerFileIconTheme` | Contributes runtime UI themes and file icon themes to Settings › Appearance with automatic fallback on disable/remove. |
 | `nativeidea.settings.v1` | `registerPage`, `get`, `set` | Mounts a declarative schema settings page under Settings › Plugins and persists scoped plugin preferences. |
 | `nativeidea.notifications.v1` | `showBalloon` | Displays a bottom-right notification balloon with optional action button. |
-| `nativeidea.editor.v1` | `registerKeyInterceptor`, `setKeyInterceptorMode`, `activeDocument`, `applyEdit`, `setSelection`, `setCaretShape`, `setHighlights`, `executeAction`, `documentCommand`, `clipboard`, `openPrompt`, `setDiagnostics`, `openLocation`, `showLocations`, `setGutterMarkers` | Controls modal key interception, active document snapshots/edits, selections, highlights, diagnostics, cross-file navigation (`openLocation` / `showLocations`), and line-level custom SVG or built-in gutter markers (`setGutterMarkers`). |
+| `nativeidea.editor.v1` | `registerKeyInterceptor`, `setKeyInterceptorMode`, `activeDocument`, `applyEdit`, `setSelection`, `setCaretShape`, `setHighlights`, `executeAction`, `documentCommand`, `clipboard`, `openPrompt`, `setDiagnostics`, `openLocation`, `showLocations`, `setGutterMarkers`, `openVirtualDocument`, `getDocument`, `setEditorToolbar` | Controls modal key interception, active/addressed document snapshots and edits, selections, highlights, diagnostics, structured action invocation (`args`), cross-file navigation (`openLocation` / `showLocations`), line-level gutter markers (`setGutterMarkers`), virtual/scratch documents (`openVirtualDocument`), and declarative editor header toolbars (`setEditorToolbar`). |
 | `nativeidea.workspace.v1` | `info`, `findFiles`, `readFile`, `applyWorkspaceEdit`, `subscribeEvents` | Exposes project context and trust status, glob-filtered workspace file discovery, rooted file/buffer reads, atomic multi-file edits/creations, and project/document lifecycle event subscriptions. |
 | `nativeidea.projectview.v1` | `registerPane`, `updatePane`, `refreshPane`, `setFileIconOverrides` | Mounts custom tree panes inside the Project tool window view selector and applies idempotent, Handle-bound per-path custom SVG file icon overrides. |
 | `nativeidea.vcs.v1` | `registerBranchMenuCommand`, `listBranches` | Adds commands to the Git branch context menu and queries project Git branches/tags. |
 | `nativeidea.tasks.v1` | `subscribeRunLifecycle`, `subscribeRunOutput`, `registerBuildHook` | Subscribes to Run/Build/Test lifecycle events and stdout/stderr console output streams, and registers pre/post build hooks. |
 | `nativeidea.languages.v1` | `registerRenameProvider`, `registerCompletionResolveProvider`, `registerDefinitionProvider`, `registerCompletionProvider`, `registerCodeActionProvider`, `registerHoverProvider`, `registerFormattingProvider` | Contributes cross-file go-to-definition / hover-link navigation, Markdown hover tooltips, document/range formatting, active completion items, completion resolution, quick-fix / intention / refactor code actions, and symbol rename providers (supporting both `"replace"` and `"augment"` merge modes). |
-| `nativeidea.ui.v1` | `setTimer`, `cancelTimer`, `showModalDialog`, `registerSettingsForm` | Schedules host-owned timers (automatically drained on deactivate), displays native modal form dialogs, and registers extended settings forms. |
+| `nativeidea.ui.v1` | `setTimer`, `cancelTimer`, `showModalDialog`, `updateModalDialog`, `closeModalDialog`, `pickFiles`, `chooseSaveDestination`, `registerSettingsForm` | Schedules host-owned timers (automatically drained on deactivate), displays and updates stateful/tabbed native modal dialogs (`tabs`, `body`, `status_banner`, `keep_open` buttons), opens native OS file/save pickers, and registers extended settings forms. |
+| `nativeidea.secrets.v1` | `available`, `get`, `set`, `delete` | Provides plugin-isolated OS keychain/credential storage gated by the `secrets` permission (`available` returns `false` when the permission is absent). |
+| `nativeidea.ssh.v1` | `listProfiles`, `openTunnel`, `closeTunnel` | Lists host-configured SSH profiles (`auth_type`: `password`, `key`, `agent`, `keyboard-interactive`) and opens/closes Handle-bound local loopback TCP tunnels gated by the `ssh_tunnel` permission. |
 
 Use `pluginapi.NewClient(caller)` for typed Go calls and `pluginapi.RenderGoCSharedSource(spec)` to scaffold a working `go build -buildmode=c-shared` entry point exporting `nsgo_nativeext_entry_v1`.
+
+### v0.4.0 Protocol Contracts
+
+- **Incremental Update vs Explicit Clear:**
+  - `UpdateToolWindowRequest` and `UpdateEditorTabRequest`: non-empty `toolbar` replaces the toolbar; empty `toolbar` with `update_toolbar: false` preserves the existing toolbar; empty `toolbar` with `update_toolbar: true` explicitly clears it.
+  - `UpdateModalDialogRequest`: non-nil `status_banner` replaces it; `status_banner: null` with `clear_status_banner: false` preserves it; `clear_status_banner: true` clears it. Likewise, empty `tabs` with `update_tabs: false` preserves existing tabs while `update_tabs: true` clears them.
+- **Context Menu & DataTable Pagination (`nativeidea.views.v1`):**
+  - On `ViewEventContextMenu`, tree/list events populate `node_id` + `item_id` + `menu_item_id`, while DataTable events populate `node_id` + `row`/`column`/`selected_rows` + `menu_item_id`.
+  - On `ViewEventLoadMore`, plugins fetch the next page starting at `PageOffset + len(Rows)` and push it via `UpdateDataTable`.
+  - Monochrome inline `icon_svg` values should use `currentColor` to adapt to Light/Dark themes (`icon_svg_dark` is only needed for distinct dark variants).
+- **Modal Dialog Lifecycle & Read-Only Body (`nativeidea.ui.v1`):**
+  - `ShowModalDialogRequest.ID` is the single dialog identifier used by `UpdateModalDialogRequest.ID`, `CloseModalDialogRequest.ID`, and echoed in `ModalDialogResult.DialogID`.
+  - Clicking a `keep_open: true` button delivers `onResult` (with current `values`) while keeping the dialog open and preserving its `Handle`.
+  - Clicking a non-`keep_open` button delivers `onResult` and then closes the dialog and releases its `Handle` even if `onResult` returns an error.
+  - User cancellation (Cancel/Esc/window close) delivers one `cancelled: true` callback and releases the `Handle`; programmatic `CloseModalDialog` closes silently and releases the `Handle` without emitting an extra `cancelled: true` callback.
+  - `ShowModalDialogRequest.Body` and `ModalDialogTab.Body` are display-only (read-only nodes such as `code`, `kv`, `badge`, `text`); interactive inputs must be declared in `fields` and read from `ModalDialogResult.Values`.
+- **Native File Pickers (`nativeidea.ui.v1`):**
+  - `FileDialogFilter.Extensions` uses bare extensions without a leading dot (e.g., `"csv"`, `"json"`). Omitting `start_dir` defaults to the active project root.
+- **Virtual Documents & Editor Toolbars (`nativeidea.editor.v1`):**
+  - Re-opening `openVirtualDocument` with an existing `id` reuses/updates that document and focuses it when `focus: true`; `read_only: true` rejects `applyEdit`; `persist_path` must stay inside the plugin's `data_dir`.
+  - `getDocument` prioritizes `document_id` over `path` when both are provided.
+  - `setEditorToolbar` combines non-empty `document_id`, `language_id`, and `glob` filters with logical AND; passing empty `items` clears the toolbar for that `id`.
+- **SSH Tunnel Lifecycle (`nativeidea.ssh.v1`):**
+  - `OpenSSHTunnel` binds the tunnel to the ABI `out_handle` (taking precedence over any JSON `handle` field when non-zero). Call `CloseSSHTunnel` to release the loopback listener and handle early (e.g., before reconnecting); any remaining tunnels are also reclaimed automatically when the plugin deactivates.
+
+### Permissions (`nativeidea-plugin.yaml`)
+
+Declare only the permissions your plugin needs under `permissions`:
+
+- `host_service`: Required to invoke `nativeidea.*.v1` host services.
+- `log`: Permits structured logging via the host logger callback.
+- `secrets`: Grants access to `nativeidea.secrets.v1` (plugin-isolated OS keychain entries).
+- `ssh_tunnel`: Grants access to `nativeidea.ssh.v1` (listing host SSH profiles and opening Handle-bound local loopback tunnels).
+
+### `Initialize` Storage Configuration (`InitConfig`)
+
+When the host calls `initialize(host, config, out_instance)`, `config` carries a JSON-encoded `pluginapi.InitConfig` payload:
+
+```json
+{
+  "plugin_id": "acme.hello",
+  "version": "1.0.0",
+  "stage_dir": "/path/to/plugin/stage",
+  "data_dir": "/path/to/plugin/data",
+  "cache_dir": "/path/to/plugin/cache"
+}
+```
+
+- `data_dir` (optional): Persistent, plugin-scoped directory for user configuration, profiles, or local state that survives plugin upgrades.
+- `cache_dir` (optional): Disposable, plugin-scoped directory for indexes, metadata caches, or temporary scratch files that the user or IDE may safely purge.
 
 ## 3. Building & Local Development Loop
 
