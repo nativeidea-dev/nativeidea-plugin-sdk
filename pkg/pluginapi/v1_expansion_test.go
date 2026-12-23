@@ -37,6 +37,7 @@ func TestPluginAPIV1ExpansionSDKAndNoDatabaseServices(t *testing.T) {
 		ServiceActions, ServiceViews, ServiceThemes, ServiceSettings,
 		ServiceNotifications, ServiceEditor, ServiceWorkspace, ServiceProjectView,
 		ServiceVCS, ServiceTasks, ServiceLanguages, ServiceUI,
+		ServiceSecrets, ServiceSSH,
 	}
 	for _, svc := range services {
 		if strings.Contains(strings.ToLower(svc), "database") || strings.Contains(strings.ToLower(svc), "sql") {
@@ -388,7 +389,7 @@ func TestProjectViewFileIconOverridesClientAndJSON(t *testing.T) {
 			},
 		},
 		PathIcons: map[string]string{
-			"src/main/java/demo/UserMapper.java":      "mapper_java",
+			"src/main/java/demo/UserMapper.java":       "mapper_java",
 			"src/main/resources/mapper/UserMapper.xml": "mapper_xml",
 		},
 	})

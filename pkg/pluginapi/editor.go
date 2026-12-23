@@ -66,6 +66,7 @@ type EditorDocumentSnapshot struct {
 	Text             string            `json:"text"`
 	Encoding         string            `json:"encoding,omitempty"`
 	ReadOnly         bool              `json:"read_only,omitempty"`
+	Dirty            bool              `json:"dirty,omitempty"`
 	CaretOffsetUTF8  int               `json:"caret_offset_utf8"`
 	CaretOffsetUTF16 int               `json:"caret_offset_utf16"`
 	Caret            EditorPosition    `json:"caret"`
@@ -204,10 +205,12 @@ type SetHighlightsRequest struct {
 }
 
 // ExecuteActionRequest dispatches a NativeIDEA workbench action ID (including
-// IntelliJ action aliases such as "GotoDeclaration").
+// IntelliJ action aliases such as "GotoDeclaration"), optionally carrying
+// structured JSON arguments for inter-plugin action invocation.
 type ExecuteActionRequest struct {
-	ActionID string `json:"action_id"`
-	Scope    string `json:"scope,omitempty"` // defaults to "editor"
+	ActionID string          `json:"action_id"`
+	Scope    string          `json:"scope,omitempty"` // defaults to "editor"
+	Args     json.RawMessage `json:"args,omitempty"`
 }
 
 // ExecuteActionResponse reports whether the action was found and dispatched.
@@ -351,6 +354,45 @@ type GutterMarkerClickEvent struct {
 	Payload   string `json:"payload,omitempty"`
 }
 
+// OpenVirtualDocumentRequest opens (or reveals) a virtual or scratch text document
+// backed by the native editor without requiring a pre-existing workspace file.
+type OpenVirtualDocumentRequest struct {
+	ID          string `json:"id"`
+	Title       string `json:"title"`
+	LanguageID  string `json:"language_id,omitempty"`
+	Content     string `json:"content,omitempty"`
+	ReadOnly    bool   `json:"read_only,omitempty"`
+	PersistPath string `json:"persist_path,omitempty"`
+	Focus       bool   `json:"focus,omitempty"`
+}
+
+// OpenVirtualDocumentResponse returns the host document identifier and optional
+// persistence path for an opened virtual/scratch document.
+type OpenVirtualDocumentResponse struct {
+	DocumentID string `json:"document_id"`
+	Path       string `json:"path,omitempty"`
+}
+
+// GetDocumentRequest addresses an open editor document by DocumentID or Path.
+type GetDocumentRequest struct {
+	DocumentID string `json:"document_id,omitempty"`
+	Path       string `json:"path,omitempty"`
+}
+
+// GetDocumentResponse returns the requested document snapshot (matching
+// ActiveDocumentResponse).
+type GetDocumentResponse = ActiveDocumentResponse
+
+// SetEditorToolbarRequest mounts a declarative toolbar strip above matching open
+// editor buffers (matched by DocumentID, LanguageID, and/or Glob).
+type SetEditorToolbarRequest struct {
+	ID         string            `json:"id"`
+	DocumentID string            `json:"document_id,omitempty"`
+	LanguageID string            `json:"language_id,omitempty"`
+	Glob       string            `json:"glob,omitempty"`
+	Items      []ViewToolbarItem `json:"items,omitempty"`
+}
+
 // RegisterKeyInterceptor binds a single modal key interceptor on nativeidea.editor.v1.
 func (c *Client) RegisterKeyInterceptor(req RegisterKeyInterceptorRequest, handler func(EditorKeyEvent) (EditorKeyResponse, error)) (Handle, error) {
 	var cb CallbackHandler
@@ -411,11 +453,17 @@ func (c *Client) SetHighlights(req SetHighlightsRequest) (Handle, error) {
 
 // ExecuteAction dispatches a NativeIDEA workbench action ID.
 func (c *Client) ExecuteAction(actionID, scope string) (ExecuteActionResponse, error) {
-	var resp ExecuteActionResponse
-	_, err := c.callJSON(ServiceEditor, MethodEditorExecuteAction, ExecuteActionRequest{
+	return c.ExecuteActionWithArgs(ExecuteActionRequest{
 		ActionID: actionID,
 		Scope:    scope,
-	}, nil, &resp)
+	})
+}
+
+// ExecuteActionWithArgs dispatches a NativeIDEA workbench action ID with optional
+// structured JSON arguments.
+func (c *Client) ExecuteActionWithArgs(req ExecuteActionRequest) (ExecuteActionResponse, error) {
+	var resp ExecuteActionResponse
+	_, err := c.callJSON(ServiceEditor, MethodEditorExecuteAction, req, nil, &resp)
 	return resp, err
 }
 
@@ -520,4 +568,36 @@ func (c *Client) SetGutterMarkers(req SetGutterMarkersRequest, onClick func(Gutt
 		}
 	}
 	return c.callJSON(ServiceEditor, MethodEditorSetGutterMarkers, req, cb, nil)
+}
+
+// OpenVirtualDocument opens a virtual or scratch document in the native editor.
+func (c *Client) OpenVirtualDocument(req OpenVirtualDocumentRequest) (OpenVirtualDocumentResponse, error) {
+	var resp OpenVirtualDocumentResponse
+	_, err := c.callJSON(ServiceEditor, MethodEditorOpenVirtualDocument, req, nil, &resp)
+	return resp, err
+}
+
+// GetDocument retrieves a snapshot of an open editor document by document ID or path.
+func (c *Client) GetDocument(req GetDocumentRequest) (GetDocumentResponse, error) {
+	var resp GetDocumentResponse
+	_, err := c.callJSON(ServiceEditor, MethodEditorGetDocument, req, nil, &resp)
+	return resp, err
+}
+
+// SetEditorToolbar mounts a declarative header toolbar strip above matching editor
+// buffers. The returned Handle automatically detaches the toolbar on deactivation.
+func (c *Client) SetEditorToolbar(req SetEditorToolbarRequest, onEvent func(ViewEvent) error) (Handle, error) {
+	var cb CallbackHandler
+	if onEvent != nil {
+		cb = func(input []byte) ([]byte, error) {
+			var ev ViewEvent
+			if len(input) > 0 {
+				if err := json.Unmarshal(input, &ev); err != nil {
+					return nil, err
+				}
+			}
+			return nil, onEvent(ev)
+		}
+	}
+	return c.callJSON(ServiceEditor, MethodEditorSetToolbar, req, cb, nil)
 }

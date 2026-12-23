@@ -31,10 +31,14 @@ const (
 	MethodLanguagesRegisterFormattingProvider        = "registerFormattingProvider"
 
 	// nativeidea.ui.v1
-	MethodUISetTimer             = "setTimer"
-	MethodUICancelTimer          = "cancelTimer"
-	MethodUIShowModalDialog      = "showModalDialog"
-	MethodUIRegisterSettingsForm = "registerSettingsForm"
+	MethodUISetTimer              = "setTimer"
+	MethodUICancelTimer           = "cancelTimer"
+	MethodUIShowModalDialog       = "showModalDialog"
+	MethodUIUpdateModalDialog     = "updateModalDialog"
+	MethodUICloseModalDialog      = "closeModalDialog"
+	MethodUIPickFiles             = "pickFiles"
+	MethodUIChooseSaveDestination = "chooseSaveDestination"
+	MethodUIRegisterSettingsForm  = "registerSettingsForm"
 )
 
 // --- nativeidea.projectview.v1 ---
@@ -480,20 +484,60 @@ type CancelTimerRequest struct {
 
 // ModalDialogButton declares one action button on a plugin modal popup dialog.
 type ModalDialogButton struct {
-	ID      string `json:"id"`
-	Label   string `json:"label"`
-	Primary bool   `json:"primary,omitempty"`
-	Danger  bool   `json:"danger,omitempty"`
+	ID       string `json:"id"`
+	Label    string `json:"label"`
+	Primary  bool   `json:"primary,omitempty"`
+	Danger   bool   `json:"danger,omitempty"`
+	KeepOpen bool   `json:"keep_open,omitempty"`
+	Disabled bool   `json:"disabled,omitempty"`
+}
+
+// ModalDialogTab defines one tab inside a tabbed modal dialog.
+type ModalDialogTab struct {
+	ID     string          `json:"id"`
+	Title  string          `json:"title"`
+	Fields []SettingsField `json:"fields,omitempty"`
+	Body   *ViewNode       `json:"body,omitempty"`
+}
+
+// ModalStatusBanner renders an inline feedback/loading banner inside a modal dialog.
+type ModalStatusBanner struct {
+	Severity string `json:"severity,omitempty"` // "info", "success", "warning", "error"
+	Text     string `json:"text,omitempty"`
+	Loading  bool   `json:"loading,omitempty"`
 }
 
 // ShowModalDialogRequest displays a native modal dialog in the workbench.
+// DialogID may be set to address the dialog in subsequent updateModalDialog or
+// closeModalDialog calls (defaulting to ID when omitted).
 type ShowModalDialogRequest struct {
-	ID      string              `json:"id"`
-	Title   string              `json:"title"`
-	Message string              `json:"message,omitempty"`
-	Width   int                 `json:"width,omitempty"`
-	Fields  []SettingsField     `json:"fields,omitempty"`
-	Buttons []ModalDialogButton `json:"buttons,omitempty"`
+	ID           string              `json:"id"`
+	DialogID     string              `json:"dialog_id,omitempty"`
+	Title        string              `json:"title"`
+	Message      string              `json:"message,omitempty"`
+	Width        int                 `json:"width,omitempty"`
+	Fields       []SettingsField     `json:"fields,omitempty"`
+	Tabs         []ModalDialogTab    `json:"tabs,omitempty"`
+	Body         *ViewNode           `json:"body,omitempty"`
+	StatusBanner *ModalStatusBanner  `json:"status_banner,omitempty"`
+	Buttons      []ModalDialogButton `json:"buttons,omitempty"`
+}
+
+// UpdateModalDialogRequest mutates an open stateful modal dialog in place.
+type UpdateModalDialogRequest struct {
+	DialogID       string             `json:"dialog_id"`
+	Title          string             `json:"title,omitempty"`
+	StatusBanner   *ModalStatusBanner `json:"status_banner,omitempty"`
+	FieldValues    map[string]any     `json:"field_values,omitempty"`
+	FieldDisabled  map[string]bool    `json:"field_disabled,omitempty"`
+	ButtonDisabled map[string]bool    `json:"button_disabled,omitempty"`
+	Tabs           []ModalDialogTab   `json:"tabs,omitempty"`
+	Body           *ViewNode          `json:"body,omitempty"`
+}
+
+// CloseModalDialogRequest programmatically closes an open modal dialog by ID.
+type CloseModalDialogRequest struct {
+	DialogID string `json:"dialog_id"`
 }
 
 // ModalDialogResult is delivered to the dialog callback when the user clicks a button or cancels.
@@ -502,6 +546,41 @@ type ModalDialogResult struct {
 	ButtonID  string         `json:"button_id,omitempty"`
 	Cancelled bool           `json:"cancelled,omitempty"`
 	Values    map[string]any `json:"values,omitempty"`
+}
+
+// FileDialogFilter restricts selectable file types in native open/save dialogs.
+type FileDialogFilter struct {
+	Name       string   `json:"name"`
+	Extensions []string `json:"extensions,omitempty"`
+}
+
+// PickFilesRequest presents a native OS file or directory chooser dialog.
+type PickFilesRequest struct {
+	Title       string             `json:"title,omitempty"`
+	Filters     []FileDialogFilter `json:"filters,omitempty"`
+	Multiple    bool               `json:"multiple,omitempty"`
+	Directories bool               `json:"directories,omitempty"`
+	StartDir    string             `json:"start_dir,omitempty"`
+}
+
+// PickFilesResult is delivered to the pickFiles callback when the user confirms or cancels.
+type PickFilesResult struct {
+	Paths     []string `json:"paths,omitempty"`
+	Cancelled bool     `json:"cancelled,omitempty"`
+}
+
+// ChooseSaveDestinationRequest presents a native OS save-file dialog.
+type ChooseSaveDestinationRequest struct {
+	Title       string             `json:"title,omitempty"`
+	DefaultName string             `json:"default_name,omitempty"`
+	Filters     []FileDialogFilter `json:"filters,omitempty"`
+	StartDir    string             `json:"start_dir,omitempty"`
+}
+
+// ChooseSaveDestinationResult is delivered to the chooseSaveDestination callback.
+type ChooseSaveDestinationResult struct {
+	Path      string `json:"path,omitempty"`
+	Cancelled bool   `json:"cancelled,omitempty"`
 }
 
 // --- Typed Client SDK methods for v1.x expanded services ---
@@ -798,6 +877,52 @@ func (c *Client) ShowModalDialog(req ShowModalDialogRequest, onResult func(Modal
 		}
 	}
 	return c.callJSON(ServiceUI, MethodUIShowModalDialog, req, cb, nil)
+}
+
+// UpdateModalDialog updates an open stateful modal dialog in place.
+func (c *Client) UpdateModalDialog(req UpdateModalDialogRequest) error {
+	_, err := c.callJSON(ServiceUI, MethodUIUpdateModalDialog, req, nil, nil)
+	return err
+}
+
+// CloseModalDialog programmatically closes an open modal dialog by ID.
+func (c *Client) CloseModalDialog(dialogID string) error {
+	_, err := c.callJSON(ServiceUI, MethodUICloseModalDialog, CloseModalDialogRequest{DialogID: dialogID}, nil, nil)
+	return err
+}
+
+// PickFiles opens a native OS file or directory picker and delivers the result to onResult.
+func (c *Client) PickFiles(req PickFilesRequest, onResult func(PickFilesResult) error) (Handle, error) {
+	var cb CallbackHandler
+	if onResult != nil {
+		cb = func(input []byte) ([]byte, error) {
+			var res PickFilesResult
+			if len(input) > 0 {
+				if err := json.Unmarshal(input, &res); err != nil {
+					return nil, err
+				}
+			}
+			return nil, onResult(res)
+		}
+	}
+	return c.callJSON(ServiceUI, MethodUIPickFiles, req, cb, nil)
+}
+
+// ChooseSaveDestination opens a native OS save-file dialog and delivers the result to onResult.
+func (c *Client) ChooseSaveDestination(req ChooseSaveDestinationRequest, onResult func(ChooseSaveDestinationResult) error) (Handle, error) {
+	var cb CallbackHandler
+	if onResult != nil {
+		cb = func(input []byte) ([]byte, error) {
+			var res ChooseSaveDestinationResult
+			if len(input) > 0 {
+				if err := json.Unmarshal(input, &res); err != nil {
+					return nil, err
+				}
+			}
+			return nil, onResult(res)
+		}
+	}
+	return c.callJSON(ServiceUI, MethodUIChooseSaveDestination, req, cb, nil)
 }
 
 func (c *Client) RegisterSettingsForm(req RegisterSettingsPageRequest) (Handle, error) {
