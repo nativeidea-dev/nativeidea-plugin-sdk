@@ -356,6 +356,13 @@ type GutterMarkerClickEvent struct {
 
 // OpenVirtualDocumentRequest opens (or reveals) a virtual or scratch text document
 // backed by the native editor without requiring a pre-existing workspace file.
+//
+// Host contract:
+//   - Re-opening an already-open virtual document with the same ID reuses and
+//     updates that document in place and focuses it when Focus is true.
+//   - When ReadOnly is true, ApplyEdit calls targeting the document are rejected.
+//   - When PersistPath is non-empty, it must resolve inside the plugin's
+//     InitConfig.DataDir (data_dir); paths escaping data_dir are rejected.
 type OpenVirtualDocumentRequest struct {
 	ID          string `json:"id"`
 	Title       string `json:"title"`
@@ -374,6 +381,7 @@ type OpenVirtualDocumentResponse struct {
 }
 
 // GetDocumentRequest addresses an open editor document by DocumentID or Path.
+// When both DocumentID and Path are specified, DocumentID takes precedence.
 type GetDocumentRequest struct {
 	DocumentID string `json:"document_id,omitempty"`
 	Path       string `json:"path,omitempty"`
@@ -383,8 +391,13 @@ type GetDocumentRequest struct {
 // ActiveDocumentResponse).
 type GetDocumentResponse = ActiveDocumentResponse
 
-// SetEditorToolbarRequest mounts a declarative toolbar strip above matching open
-// editor buffers (matched by DocumentID, LanguageID, and/or Glob).
+// SetEditorToolbarRequest mounts or clears a declarative toolbar strip above
+// matching open editor buffers.
+//
+// Matching & clearing semantics:
+//   - Non-empty DocumentID, LanguageID, and Glob filters are combined with
+//     logical AND (every specified criterion must match a buffer).
+//   - Passing an empty Items slice clears/removes the toolbar registered under ID.
 type SetEditorToolbarRequest struct {
 	ID         string            `json:"id"`
 	DocumentID string            `json:"document_id,omitempty"`

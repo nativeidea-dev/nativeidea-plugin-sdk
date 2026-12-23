@@ -34,16 +34,16 @@ const (
 // Method names for each versioned host service.
 const (
 	MethodActionRegister = "register"
-	MethodActionsHas     = "hasAction"
+	MethodActionHas      = "hasAction"
 
 	MethodViewRegisterToolWindow = "registerToolWindow"
 	MethodViewUpdateToolWindow   = "updateToolWindow"
 	MethodViewShowToolWindow     = "showToolWindow"
 	MethodViewSetStatusBarItem   = "setStatusBarItem"
-	MethodViewsUpdateDataTable   = "updateDataTable"
-	MethodViewsOpenEditorTab     = "openEditorTab"
-	MethodViewsUpdateEditorTab   = "updateEditorTab"
-	MethodViewsCloseEditorTab    = "closeEditorTab"
+	MethodViewUpdateDataTable    = "updateDataTable"
+	MethodViewOpenEditorTab      = "openEditorTab"
+	MethodViewUpdateEditorTab    = "updateEditorTab"
+	MethodViewCloseEditorTab     = "closeEditorTab"
 
 	MethodThemeRegisterUI       = "registerUITheme"
 	MethodThemeRegisterFileIcon = "registerFileIconTheme"
@@ -198,7 +198,7 @@ type ViewNode struct {
 	ActiveTab     string            `json:"active_tab,omitempty"`
 	Tabs          []ViewTab         `json:"tabs,omitempty"`
 	Direction     string            `json:"direction,omitempty"`
-	Ratio         float32           `json:"ratio,omitempty"`
+	Ratio         float64           `json:"ratio,omitempty"`
 	First         *ViewNode         `json:"first,omitempty"`
 	Second        *ViewNode         `json:"second,omitempty"`
 	ToolbarItems  []ViewToolbarItem `json:"toolbar_items,omitempty"`
@@ -215,6 +215,8 @@ type ViewNode struct {
 }
 
 // ViewListItem represents an item in a declarative list or tree ViewNode.
+// Monochrome IconSVG payloads should use currentColor so they adapt automatically
+// to Islands Light/Dark themes.
 type ViewListItem struct {
 	ID          string         `json:"id"`
 	Title       string         `json:"title"`
@@ -233,6 +235,8 @@ type ViewListItem struct {
 }
 
 // RegisterToolWindowRequest mounts a plugin tool window in the workbench dock.
+// Monochrome IconSVG payloads should use currentColor to adapt to Light/Dark
+// themes; set IconSVGDark only when a distinct dark-theme variant is needed.
 type RegisterToolWindowRequest struct {
 	ID          string            `json:"id"`
 	Title       string            `json:"title"`
@@ -247,14 +251,23 @@ type RegisterToolWindowRequest struct {
 
 // UpdateToolWindowRequest replaces the declarative view tree of an existing
 // tool window owned by the calling plugin.
+//
+// Toolbar update semantics:
+//   - Non-empty Toolbar replaces the existing toolbar.
+//   - Empty Toolbar with UpdateToolbar == false leaves the existing toolbar unchanged.
+//   - Empty Toolbar with UpdateToolbar == true explicitly clears the toolbar.
+//
+// Monochrome IconSVG payloads should use currentColor to adapt to Light/Dark
+// themes; set IconSVGDark only when a distinct dark-theme variant is needed.
 type UpdateToolWindowRequest struct {
-	ID          string            `json:"id"`
-	Title       string            `json:"title,omitempty"`
-	IconSVG     string            `json:"icon_svg,omitempty"`
-	IconSVGDark string            `json:"icon_svg_dark,omitempty"`
-	LayoutMode  string            `json:"layout_mode,omitempty"` // "scroll" (default) or "fill"
-	Toolbar     []ViewToolbarItem `json:"toolbar,omitempty"`
-	Root        ViewNode          `json:"root"`
+	ID            string            `json:"id"`
+	Title         string            `json:"title,omitempty"`
+	IconSVG       string            `json:"icon_svg,omitempty"`
+	IconSVGDark   string            `json:"icon_svg_dark,omitempty"`
+	LayoutMode    string            `json:"layout_mode,omitempty"` // "scroll" (default) or "fill"
+	Toolbar       []ViewToolbarItem `json:"toolbar,omitempty"`
+	UpdateToolbar bool              `json:"update_toolbar,omitempty"`
+	Root          ViewNode          `json:"root"`
 }
 
 // ShowToolWindowRequest displays (and optionally focuses) a plugin tool window.
@@ -265,12 +278,19 @@ type ShowToolWindowRequest struct {
 
 // ViewEvent is delivered to a tool window, custom editor tab, or editor toolbar
 // callback when the user interacts with declarative UI nodes.
+//
+// Context menu semantics (EventType == ViewEventContextMenu):
+//   - Tree / list items: NodeID identifies the tree/list node, ItemID identifies
+//     the right-clicked item, and MenuItemID identifies the selected ViewMenuItem.ID.
+//   - DataTable: NodeID identifies the table node, Row/Column/SelectedRows identify
+//     the target cell/rows, and MenuItemID identifies the selected ViewMenuItem.ID.
 type ViewEvent struct {
 	ToolWindowID string `json:"tool_window_id,omitempty"`
 	EditorTabID  string `json:"editor_tab_id,omitempty"`
 	DocumentID   string `json:"document_id,omitempty"`
 	NodeID       string `json:"node_id,omitempty"`
 	ItemID       string `json:"item_id,omitempty"`
+	MenuItemID   string `json:"menu_item_id,omitempty"`
 	EventType    string `json:"event_type"`
 	ActionID     string `json:"action_id,omitempty"`
 	Payload      string `json:"payload,omitempty"`
@@ -442,7 +462,7 @@ func (c *Client) RegisterAction(req RegisterActionRequest, handler func(ActionIn
 // HasAction reports whether a workbench or plugin action with the given ID is registered.
 func (c *Client) HasAction(id string) (HasActionResponse, error) {
 	var resp HasActionResponse
-	_, err := c.callJSON(ServiceActions, MethodActionsHas, HasActionRequest{ID: id}, nil, &resp)
+	_, err := c.callJSON(ServiceActions, MethodActionHas, HasActionRequest{ID: id}, nil, &resp)
 	return resp, err
 }
 

@@ -68,7 +68,7 @@ const (
 	ViewEventEditCell    = "edit_cell"
 	ViewEventTabSelect   = "tab_select"
 	ViewEventTabClose    = "tab_close"
-	ViewEventLoadMore    = "load_more"
+	ViewEventLoadMore    = "load_more" // plugin incrementally fetches the next page starting at PageOffset + len(Rows)
 	ViewEventCopy        = "copy"
 	ViewEventToolbar     = "toolbar"
 	ViewEventClosed      = "closed"
@@ -86,6 +86,8 @@ type ViewMenuItem struct {
 
 // ViewToolbarItem declares one control inside a tool window header, custom editor tab
 // toolbar, NodeToolbar view node, or editor document header toolbar.
+// Monochrome IconSVG payloads should use currentColor so they adapt automatically
+// to Islands Light/Dark themes.
 type ViewToolbarItem struct {
 	ID          string   `json:"id,omitempty"`
 	Kind        string   `json:"kind"` // "button", "toggle", "select", "input", "badge", "separator", "spacer"
@@ -129,6 +131,9 @@ type ViewTableSort struct {
 }
 
 // ViewDataTable describes a virtualized tabular grid rendered by NodeDataTable.
+// When the user scrolls to the end and TotalRows exceeds PageOffset + len(Rows),
+// the host emits ViewEventLoadMore so the plugin can fetch the next page starting
+// at PageOffset + len(Rows) and push it via UpdateDataTable.
 type ViewDataTable struct {
 	Columns     []ViewTableColumn `json:"columns,omitempty"`
 	Rows        [][]ViewTableCell `json:"rows,omitempty"`
@@ -165,6 +170,8 @@ type UpdateDataTableRequest struct {
 
 // OpenEditorTabRequest opens (or reveals and updates) a plugin-owned custom
 // editor tab rendered with declarative ViewNode trees.
+// Monochrome IconSVG payloads should use currentColor to adapt to Light/Dark
+// themes; set IconSVGDark only when a distinct dark-theme variant is needed.
 type OpenEditorTabRequest struct {
 	ID          string            `json:"id"`
 	Title       string            `json:"title"`
@@ -186,16 +193,28 @@ type OpenEditorTabResponse struct {
 	Handle Handle `json:"handle,omitempty"`
 }
 
-// UpdateEditorTabRequest updates metadata, toolbar, or declarative root tree of
-// an existing custom editor tab owned by the calling plugin.
+// UpdateEditorTabRequest updates metadata, icon, toolbar, or declarative root
+// tree of an existing custom editor tab owned by the calling plugin.
+//
+// Toolbar update semantics:
+//   - Non-empty Toolbar replaces the existing toolbar.
+//   - Empty Toolbar with UpdateToolbar == false leaves the existing toolbar unchanged.
+//   - Empty Toolbar with UpdateToolbar == true explicitly clears the toolbar.
+//
+// Monochrome IconSVG payloads should use currentColor to adapt to Light/Dark
+// themes; set IconSVGDark only when a distinct dark-theme variant is needed.
 type UpdateEditorTabRequest struct {
-	ID         string            `json:"id"`
-	Title      string            `json:"title,omitempty"`
-	Subtitle   string            `json:"subtitle,omitempty"`
-	Dirty      *bool             `json:"dirty,omitempty"`
-	LayoutMode string            `json:"layout_mode,omitempty"`
-	Toolbar    []ViewToolbarItem `json:"toolbar,omitempty"`
-	Root       *ViewNode         `json:"root,omitempty"`
+	ID            string            `json:"id"`
+	Title         string            `json:"title,omitempty"`
+	Subtitle      string            `json:"subtitle,omitempty"`
+	Icon          string            `json:"icon,omitempty"`
+	IconSVG       string            `json:"icon_svg,omitempty"`
+	IconSVGDark   string            `json:"icon_svg_dark,omitempty"`
+	Dirty         *bool             `json:"dirty,omitempty"`
+	LayoutMode    string            `json:"layout_mode,omitempty"`
+	Toolbar       []ViewToolbarItem `json:"toolbar,omitempty"`
+	UpdateToolbar bool              `json:"update_toolbar,omitempty"`
+	Root          *ViewNode         `json:"root,omitempty"`
 }
 
 // CloseEditorTabRequest closes an open plugin-owned custom editor tab by ID.
@@ -206,13 +225,13 @@ type CloseEditorTabRequest struct {
 // UpdateDataTable incrementally replaces a NodeDataTable's data on a tool window
 // or custom editor tab without flickering or rebuilding sibling controls.
 func (c *Client) UpdateDataTable(req UpdateDataTableRequest) error {
-	_, err := c.callJSON(ServiceViews, MethodViewsUpdateDataTable, req, nil, nil)
+	_, err := c.callJSON(ServiceViews, MethodViewUpdateDataTable, req, nil, nil)
 	return err
 }
 
 // OpenEditorTab opens a plugin-owned custom editor tab and binds onEvent to its
-// interactive view events. The returned Handle automatically closes the tab when
-// the plugin deactivates.
+// interactive view events. The returned Handle (with ABI out_handle taking
+// precedence when non-zero) automatically closes the tab when the plugin deactivates.
 func (c *Client) OpenEditorTab(req OpenEditorTabRequest, onEvent func(ViewEvent) error) (OpenEditorTabResponse, error) {
 	var cb CallbackHandler
 	if onEvent != nil {
@@ -227,11 +246,11 @@ func (c *Client) OpenEditorTab(req OpenEditorTabRequest, onEvent func(ViewEvent)
 		}
 	}
 	var resp OpenEditorTabResponse
-	h, err := c.callJSON(ServiceViews, MethodViewsOpenEditorTab, req, cb, &resp)
+	h, err := c.callJSON(ServiceViews, MethodViewOpenEditorTab, req, cb, &resp)
 	if err != nil {
 		return OpenEditorTabResponse{}, err
 	}
-	if resp.Handle == 0 {
+	if h != 0 {
 		resp.Handle = h
 	}
 	if resp.ID == "" {
@@ -242,12 +261,12 @@ func (c *Client) OpenEditorTab(req OpenEditorTabRequest, onEvent func(ViewEvent)
 
 // UpdateEditorTab updates an existing plugin-owned custom editor tab.
 func (c *Client) UpdateEditorTab(req UpdateEditorTabRequest) error {
-	_, err := c.callJSON(ServiceViews, MethodViewsUpdateEditorTab, req, nil, nil)
+	_, err := c.callJSON(ServiceViews, MethodViewUpdateEditorTab, req, nil, nil)
 	return err
 }
 
 // CloseEditorTab closes an open plugin-owned custom editor tab by ID.
 func (c *Client) CloseEditorTab(id string) error {
-	_, err := c.callJSON(ServiceViews, MethodViewsCloseEditorTab, CloseEditorTabRequest{ID: id}, nil, nil)
+	_, err := c.callJSON(ServiceViews, MethodViewCloseEditorTab, CloseEditorTabRequest{ID: id}, nil, nil)
 	return err
 }
