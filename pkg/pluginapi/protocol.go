@@ -29,6 +29,7 @@ const (
 	ServiceUI            = "nativeidea.ui.v1"
 	ServiceSecrets       = "nativeidea.secrets.v1"
 	ServiceSSH           = "nativeidea.ssh.v1"
+	ServiceDatabase      = "nativeidea.database.v1"
 )
 
 // Method names for each versioned host service.
