@@ -88,6 +88,7 @@ All host services run on the NSGo engine goroutine (`ServiceOptions{ThreadSafe: 
 | `nativeidea.ui.v1` | `setTimer`, `cancelTimer`, `showModalDialog`, `updateModalDialog`, `closeModalDialog`, `pickFiles`, `chooseSaveDestination`, `registerSettingsForm` | Schedules host-owned timers (automatically drained on deactivate), displays and updates stateful/tabbed native modal dialogs (`tabs`, `body`, `status_banner`, `keep_open` buttons), opens native OS file/save pickers, and registers extended settings forms. |
 | `nativeidea.secrets.v1` | `available`, `get`, `set`, `delete` | Provides plugin-isolated OS keychain/credential storage gated by the `secrets` permission (`available` returns `false` when the permission is absent). |
 | `nativeidea.ssh.v1` | `listProfiles`, `openTunnel`, `closeTunnel` | Lists host-configured SSH profiles (`auth_type`: `password`, `key`, `agent`, `keyboard-interactive`) and opens/closes Handle-bound local loopback TCP tunnels gated by the `ssh_tunnel` permission. |
+| `nativeidea.database.v1` | `registerSchemaProvider`, `notifySchemaChanged`, `listDataSources`, `listTables`, `describeTable`, `subscribeSchemaChanges` | Host-brokered, strictly read-only and credential-free database schema provider/consumer contract with fail-closed Restricted Mode enforcement, schema firewall sanitization, lazy table detail loading, and asynchronous schema change notifications. |
 
 Use `pluginapi.NewClient(caller)` for typed Go calls and `pluginapi.RenderGoCSharedSource(spec)` to scaffold a working `go build -buildmode=c-shared` entry point exporting `nsgo_nativeext_entry_v1`.
 
@@ -114,6 +115,15 @@ Use `pluginapi.NewClient(caller)` for typed Go calls and `pluginapi.RenderGoCSha
   - `setEditorToolbar` combines non-empty `document_id`, `language_id`, and `glob` filters with logical AND; passing empty `items` clears the toolbar for that `id`.
 - **SSH Tunnel Lifecycle (`nativeidea.ssh.v1`):**
   - `OpenSSHTunnel` binds the tunnel to the ABI `out_handle` (taking precedence over any JSON `handle` field when non-zero). Call `CloseSSHTunnel` to release the loopback listener and handle early (e.g., before reconnecting); any remaining tunnels are also reclaimed automatically when the plugin deactivates.
+
+### v0.5.0 Protocol Contracts
+
+- **Host-Brokered Read-Only Database Schema Contract (`nativeidea.database.v1`):**
+  - **Strictly read-only & credential-free:** Exposes only public data source metadata (`DatabaseDataSourceInfo`), schema summaries (`DatabaseSchemaSummary`), table summaries (`DatabaseTableSummary`), full table schemas (`DatabaseTableSchema`: columns, indexes, foreign keys), and schema change events (`DatabaseSchemaChangeEvent`). No passwords, usernames, hosts, ports, DSNs, SSH/TLS configs, local OS file paths, or SQL execution APIs exist on this service.
+  - **Fail-closed Restricted Mode:** When no schema provider is registered or the active workspace is untrusted (`WorkspaceInfo.Trusted == false`), `listDataSources`, `listTables`, and `describeTable` return `{available: false}` with a `nil` error, and `notifySchemaChanged` fan-out to consumer subscriptions is suppressed.
+  - **Non-blocking provider dispatch & lazy table loading:** Provider callbacks (`list_data_sources`, `list_tables`, `describe_table`) run on the NSGo engine goroutine and must return immediately from in-memory snapshots without blocking on network/DB I/O or synchronously re-entering consumer queries. When `describeTable` sets `fetch_if_missing: true` on an already-connected data source whose table details are not yet cached, the provider returns `{found: true, details_loaded: false, loading: true}` and emits `table_details_loaded` via `notifySchemaChanged` once background introspection completes.
+  - **Handle-bound lifecycle (`BindHandle`):** Both `RegisterDatabaseSchemaProvider` and `SubscribeDatabaseSchemaChanges` return opaque host-bound `Handle`s. Releasing the handle or deactivating the plugin automatically detaches the callback and unregisters the provider (emitting `provider_removed`) or removes the subscription.
+  - **Permissions & identifier validation:** Uses the standard `host_service` permission (no extra permission required). Client methods validate required identifiers (`ID` on provider registration, `ProviderID` and `Kind` on change notifications, `Table` on `DescribeDatabaseTable`), require non-nil callbacks, and reject NUL bytes in identifiers before invoking the host.
 
 ### Permissions (`nativeidea-plugin.yaml`)
 
